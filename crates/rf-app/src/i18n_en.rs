@@ -1907,6 +1907,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Bölmeleri düzenle", "Arrange panes"),
     ("Üst üste", "Stacked"),
     ("Etkin bölmeyi kapat", "Close active pane"),
+    ("Bölmeleri sekmelere ayır", "Turn panes into tabs"),
     ("Sağa döndür", "Rotate right"),
     ("Sola döndür", "Rotate left"),
     ("Döndürülemedi", "Couldn't rotate"),

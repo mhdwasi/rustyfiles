@@ -114,6 +114,13 @@ fn partner_of(dragged: Option<usize>, order: &[usize], settings_alone: impl Fn(u
     others().find(|i| !settings_alone(*i)).or_else(|| others().next())
 }
 
+/// Where the second pane of tab `from` stands once it is a tab of its own, and which of the two is in front then: the pane that was in
+/// use (`second`: the second one). It never stands among the pinned tabs, so a pinned tab's second pane goes right after them. Pure.
+fn panes_as_tabs(pinned: &[bool], from: usize, second: bool) -> (usize, usize) {
+    let at = beside_slot::<()>(pinned, &[], from, &());
+    (at, if second { at } else { from })
+}
+
 /// The split shown in the other window a dragged tab is over, if it is over an edge there.
 pub(super) fn split_in_other_window(cx: &App) -> Option<(WeakEntity<Workspace>, TabSplit)> {
     let over = cx.try_global::<TabDragPopupHost>()?.hovered_target.clone()?;
@@ -255,6 +262,22 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The two panes of the tab in front become two tabs, the way back from a tab dragged into the split (issue 7625). Both go on with
+    /// their history and selection, and the one in use stays in front. A pin and a name stay with the first.
+    pub(super) fn panes_to_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ix = self.active;
+        let tab = &mut self.tabs[ix];
+        let Some(second) = tab.right.take() else { return };
+        let second_in_use = std::mem::take(&mut tab.right_active);
+        for v in [&tab.left, &second] {
+            v.update(cx, |v, _| v.leave_split());
+        }
+        let (at, front) = panes_as_tabs(&self.pinned_flags(), ix, second_in_use);
+        self.tabs.insert(at, Tab::new(second));
+        self.tab_scrolled_to = None;
+        self.activate(front, window, cx);
+    }
+
     /// Forgets where a dragged tab was once the drag is over: one that ended elsewhere, or with Escape, sends no last move.
     pub(super) fn end_tab_drag_hints(&mut self, cx: &App) {
         if !cx.has_active_drag() {
@@ -354,8 +377,18 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{SHOW, Shown, edge_at, partner_of};
+    use super::{SHOW, Shown, edge_at, panes_as_tabs, partner_of};
     use std::time::Instant;
+
+    #[test]
+    fn panes_become_neighbouring_tabs_with_the_one_in_use_in_front() {
+        // (the place of the second pane's tab, the tab in front)
+        assert_eq!(panes_as_tabs(&[false; 3], 1, false), (2, 1), "the first pane was in use");
+        assert_eq!(panes_as_tabs(&[false; 3], 1, true), (2, 2), "the second one was");
+        assert_eq!(panes_as_tabs(&[false], 0, true), (1, 1), "the window's only tab");
+        assert_eq!(panes_as_tabs(&[true, true, false], 0, false), (2, 0), "a pinned tab: after the pinned ones");
+        assert_eq!(panes_as_tabs(&[true, true, false], 0, true), (2, 2));
+    }
 
     #[test]
     fn what_a_drag_shows_fades_and_keeps_what_it_was_until_it_is_gone() {
